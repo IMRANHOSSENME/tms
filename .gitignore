@@ -1,0 +1,12 @@
+task_env/
+__pycache__/
+db.sqlite3
+node_modules/
+.vscode/
+.DS_Store
+*.log
+*.pot
+*.pyc
+*.sqlite3
+.venv/
+venv/
