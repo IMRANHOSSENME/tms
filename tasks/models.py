@@ -11,7 +11,8 @@ class Task(models.Model):
     project = models.ForeignKey(
         "Project",
         on_delete=models.CASCADE,
-        default=1
+        default=1, blank=True, null=True,
+        related_name='tasks'
     )
     # assigned_to = models.ManyToManyField(Employee, related_name='tasks')
     assigned_to = models.ManyToManyField(

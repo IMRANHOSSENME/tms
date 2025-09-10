@@ -1,6 +1,6 @@
 from django.shortcuts import render, redirect
 from django.http import HttpResponse
-from tasks.forms import TaskForm, TaskModelForm, TaskDetailModelForm
+from tasks.forms import TaskForm, TaskModelForm, TaskDetailModelForm , ProjectModelForm
 from tasks.models import Task, TaskDetail, Project
 from datetime import date
 from django.db.models import Q, Count, Max, Min, Avg
@@ -14,6 +14,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.views.generic.base import ContextMixin
 from django.views.generic import ListView, DetailView, UpdateView
+from django.views.generic.edit import DeleteView
 
 
 # Class Based View Re-use example
@@ -42,89 +43,54 @@ def is_employee(user):
     return user.groups.filter(name='Manager').exists()
 
 
-@user_passes_test(is_manager, login_url='no-permission')
-def manager_dashboard(request):
+# Manager Dashboard
+class ManagerDashboard(LoginRequiredMixin, View):
+    def get(self, request):
+        if not is_manager(request.user):
+            return redirect('no-permission')
 
-    # getting task count
-    # total_task = tasks.count()
-    # completed_task = Task.objects.filter(status="COMPLETED").count()
-    # in_progress_task = Task.objects.filter(status='IN_PROGRESS').count()
-    # pending_task = Task.objects.filter(status="PENDING").count()
+        type = request.GET.get('type', 'all')
+        # print(type)
 
-    # count = {
-    #     "total_task":
-    #     "completed_task":
-    #     "in_progress_task":
-    #     "pending_task":
-    # }
-    type = request.GET.get('type', 'all')
-    # print(type)
+        counts = Task.objects.aggregate(
+            total=Count('id'),
+            completed=Count('id', filter=Q(status='COMPLETED')),
+            in_progress=Count('id', filter=Q(status='IN_PROGRESS')),
+            pending=Count('id', filter=Q(status='PENDING')),
+        )
 
-    counts = Task.objects.aggregate(
-        total=Count('id'),
-        completed=Count('id', filter=Q(status='COMPLETED')),
-        in_progress=Count('id', filter=Q(status='IN_PROGRESS')),
-        pending=Count('id', filter=Q(status='PENDING')),
-    )
+        # Retriving task data
 
-    # Retriving task data
+        base_query = Task.objects.select_related(
+            'details').prefetch_related('assigned_to')
 
-    base_query = Task.objects.select_related(
-        'details').prefetch_related('assigned_to')
+        if type == 'completed':
+            tasks = base_query.filter(status='COMPLETED')
+        elif type == 'in-progress':
+            tasks = base_query.filter(status='IN_PROGRESS')
+        elif type == 'pending':
+            tasks = base_query.filter(status='PENDING')
+        elif type == 'all':
+            tasks = base_query.all()
 
-    if type == 'completed':
-        tasks = base_query.filter(status='COMPLETED')
-    elif type == 'in-progress':
-        tasks = base_query.filter(status='IN_PROGRESS')
-    elif type == 'pending':
-        tasks = base_query.filter(status='PENDING')
-    elif type == 'all':
-        tasks = base_query.all()
-
-    context = {
-        "tasks": tasks,
-        "counts": counts,
-        "role": 'manager'
-    }
-    return render(request, "dashboard/manager-dashboard.html", context)
+        context = {
+            "tasks": tasks,
+            "counts": counts,
+            "role": 'manager'
+        }
+        return render(request, "dashboard/manager-dashboard.html", context)
+    
 
 
+# Employee Dashboard
+@login_required
 @user_passes_test(is_employee)
 def employee_dashboard(request):
     return render(request, "dashboard/user-dashboard.html")
 
 
-@login_required
-@permission_required("tasks.add_task", login_url='no-permission')
-def create_task(request):
-    # employees = Employee.objects.all()
-    task_form = TaskModelForm()  # For GET
-    task_detail_form = TaskDetailModelForm()
 
-    if request.method == "POST":
-        task_form = TaskModelForm(request.POST)
-        task_detail_form = TaskDetailModelForm(request.POST, request.FILES)
-
-        if task_form.is_valid() and task_detail_form.is_valid():
-
-            """ For Model Form Data """
-            task = task_form.save()
-            task_detail = task_detail_form.save(commit=False)
-            task_detail.task = task
-            task_detail.save()
-
-            messages.success(request, "Task Created Successfully")
-            return redirect('create-task')
-
-    context = {"task_form": task_form, "task_detail_form": task_detail_form}
-    return render(request, "task_form.html", context)
-
-
-# variable for list of decorators
-create_decorators = [login_required, permission_required(
-    "tasks.add_task", login_url='no-permission')]
-
-
+# Create Task using Class Based View
 class CreateTask(ContextMixin, LoginRequiredMixin, PermissionRequiredMixin, View):
     """ For creating task """
     permission_required = 'tasks.add_task'
@@ -148,13 +114,13 @@ class CreateTask(ContextMixin, LoginRequiredMixin, PermissionRequiredMixin, View
         context = self.get_context_data()
         return render(request, self.template_name, context)
 
+
     def post(self, request, *args, **kwargs):
         task_form = TaskModelForm(request.POST)
         task_detail_form = TaskDetailModelForm(request.POST, request.FILES)
 
         if task_form.is_valid() and task_detail_form.is_valid():
-
-            """ For Model Form Data """
+            # For Model Form Data
             task = task_form.save()
             task_detail = task_detail_form.save(commit=False)
             task_detail.task = task
@@ -162,39 +128,17 @@ class CreateTask(ContextMixin, LoginRequiredMixin, PermissionRequiredMixin, View
 
             messages.success(request, "Task Created Successfully")
             context = self.get_context_data(
+                task_form=TaskModelForm(), task_detail_form=TaskDetailModelForm())
+            return render(request, self.template_name, context)
+        else:
+            # If forms are invalid, re-render the form with errors
+            context = self.get_context_data(
                 task_form=task_form, task_detail_form=task_detail_form)
             return render(request, self.template_name, context)
 
 
-@login_required
-@permission_required("tasks.change_task", login_url='no-permission')
-def update_task(request, id):
-    task = Task.objects.get(id=id)
-    task_form = TaskModelForm(instance=task)  # For GET
 
-    if task.details:
-        task_detail_form = TaskDetailModelForm(instance=task.details)
-
-    if request.method == "POST":
-        task_form = TaskModelForm(request.POST, instance=task)
-        task_detail_form = TaskDetailModelForm(
-            request.POST, request.Files, instance=task.details)
-
-        if task_form.is_valid() and task_detail_form.is_valid():
-
-            """ For Model Form Data """
-            task = task_form.save()
-            task_detail = task_detail_form.save(commit=False)
-            task_detail.task = task
-            task_detail.save()
-
-            messages.success(request, "Task Updated Successfully")
-            return redirect('update-task', id)
-
-    context = {"task_form": task_form, "task_detail_form": task_detail_form}
-    return render(request, "task_form.html", context)
-
-
+# Update Task using Class Based View
 class UpdateTask(UpdateView):
     model = Task
     form_class = TaskModelForm
@@ -234,30 +178,52 @@ class UpdateTask(UpdateView):
         return redirect('update-task', self.object.id)
 
 
-@login_required
-@permission_required("tasks.delete_task", login_url='no-permission')
-def delete_task(request, id):
-    if request.method == 'POST':
-        task = Task.objects.get(id=id)
-        task.delete()
+
+# Delete Task using Class Based View
+class DeleteTask(LoginRequiredMixin,PermissionRequiredMixin,DeleteView):
+    model = Task
+    # template_name = 'confirm_delete.html'
+    context_object_name = 'task'
+    pk_url_kwarg = 'id'
+    success_url = '/manager-dashboard/'
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect('sign-in')
+        if not request.user.has_perm('tasks.delete_task'):
+            return redirect('no-permission')
+        return super().dispatch(request, *args, **kwargs)
+
+    def delete(self, request, *args, **kwargs):
         messages.success(request, 'Task Deleted Successfully')
-        return redirect('manager-dashboard')
-    else:
-        messages.error(request, 'Something went wrong')
-        return redirect('manager-dashboard')
+        return super().delete(request, *args, **kwargs)
 
 
-@login_required
-@permission_required("tasks.view_task", login_url='no-permission')
-def view_task(request):
-    projects = Project.objects.annotate(
-        num_task=Count('task')).order_by('num_task')
-    return render(request, "show_task.html", {"projects": projects})
+# view Task using Class Based View
+class ViewTask(ListView):
+    model = Task
+    context_object_name = 'tasks'
+    template_name = 'show_task.html'
+
+    def get_queryset(self):
+        queryset = Task.objects.all()
+        queryset = queryset.annotate(num_task=Count('task')).order_by('num_task')
+        return queryset
 
 
+# Create Project using Class Based View
+class CreateProject(LoginRequiredMixin, PermissionRequiredMixin,View):
+    model = Project
+    form_class = ProjectModelForm
+    template_name = 'project_form.html'
+
+    def form_valid(self, form):
+        messages.success(self.request, "Project Created Successfully")
+        return super().form_valid(form)
+
+# View Project using Class Based View with multiple decorators
 view_project_decorators = [login_required, permission_required(
     "projects.view_project", login_url='no-permission')]
-
 
 @method_decorator(view_project_decorators, name='dispatch')
 class ViewProject(ListView):
@@ -270,21 +236,6 @@ class ViewProject(ListView):
             num_task=Count('task')).order_by('num_task')
         return queryset
 
-
-@login_required
-@permission_required("tasks.view_task", login_url='no-permission')
-def task_details(request, task_id):
-    task = Task.objects.get(id=task_id)
-    status_choices = Task.STATUS_CHOICES
-
-    if request.method == 'POST':
-        selected_status = request.POST.get('task_status')
-        # print(selected_status)
-        task.status = selected_status
-        task.save()
-        return redirect('task-details', task.id)
-
-    return render(request, 'task_details.html', {"task": task, 'status_choices': status_choices})
 
 
 class TaskDetail(DetailView):

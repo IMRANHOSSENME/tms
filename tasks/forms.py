@@ -1,5 +1,6 @@
 from django import forms
-from tasks.models import Task, TaskDetail
+from tasks.models import Task, TaskDetail , Project
+import re
 
 # Django Form
 
@@ -65,7 +66,7 @@ class StyledFormMixin:
 class TaskModelForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = Task
-        fields = ['title', 'description', 'due_date', 'assigned_to']
+        fields = ['project', 'title', 'description', 'due_date', 'assigned_to']
         widgets = {
             'due_date': forms.SelectDateWidget,
             'assigned_to': forms.CheckboxSelectMultiple
@@ -76,3 +77,13 @@ class TaskDetailModelForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = TaskDetail
         fields = ['priority', 'notes', 'asset']
+
+
+
+class ProjectModelForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = Project
+        fields = ['name', 'description', 'start_date']
+        widgets = {
+            'start_date': forms.SelectDateWidget,
+        }

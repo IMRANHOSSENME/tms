@@ -84,11 +84,19 @@ class LoginForm(StyledFormMixin, AuthenticationForm):
         super().__init__(*arg, **kwargs)
 
 
-class AssignRoleForm(StyledFormMixin, forms.Form):
+
+from django.contrib.auth import get_user_model
+User = get_user_model()
+
+class AssignRoleForm(StyledFormMixin, forms.ModelForm):
     role = forms.ModelChoiceField(
         queryset=Group.objects.all(),
         empty_label="Select a Role"
     )
+
+    class Meta:
+        model = User
+        fields = ['role']
 
 
 class CreateGroupForm(StyledFormMixin, forms.ModelForm):
